@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Mario Style Game</title>
+<style>
+  body {
+    margin: 0;
+    background: #5c94fc;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+  canvas {
+    border: 4px solid #000;
+    background: #87ceeb;
+  }
+    /* START SCREEN STYLES */
+  #startScreen {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    color: white;
+    font-family: Arial, sans-serif;
+    z-index: 10;
+  }
+  #gameTitle {
+    font-size: 72px;
+    font-weight: bold;
+    margin-bottom: 50px;
+    text-shadow: 4px 4px 8px #000;
+  }
+  #startButton {
+    font-size: 36px;
+    padding: 20px 60px;
+    background: #ff0000;
+    color: white;
+    border: 6px solid #000;
+    cursor: pointer;
+    box-shadow: 8px 8px 0 #000;
+  }
+  #startButton:hover {
+    background: #ff3333;
+  }
+  #startButton:active {
+    transform: translate(8px, 8px);
+    box-shadow: 0 0 0 #000;
+  }
+  /* END START SCREEN STYLES */
+  
+</style>
+</head>
+<body>
+
+<canvas id="game" width="800" height="400"></canvas>
+<!-- START SCREEN -->
+<div id="startScreen">
+  <div id="gameTitle">LOUIE'S ADVENTURES</div>
+  <button id="startButton">START GAME</button>
+</div>
+<!-- END START SCREEN -->
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let keys = {};
+document.addEventListener("keydown", e => keys[e.code] = true);
+document.addEventListener("keyup", e => keys[e.code] = false);
+
+const gravity = 0.6;
+const worldWidth = 3000;
+let cameraX = 0;
+let gameOver = false;
+let gameComplete = false;
+let score = 0;
+let currentLevel = 0;
+
+/* 🔊 SOUND SYSTEM */
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(freq, duration = 0.1) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.frequency.value = freq;
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+  osc.stop(audioCtx.currentTime + duration);
+}
+function loop() {
+  if (gameStarted) {
+    update();
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* COLLISION HELPER */
+function collides(a, b) {
+  return a.x < b.x + b.w &&
+         a.x + a.w > b.x &&
+         a.y < b.y + b.h &&
+         a.y + a.h > b.y;
+}
+
+/* PLAYER */
+const player = {
+  x: 100, y: 300,
+  w: 30, h: 40,
+  vx: 0, vy: 0,
+  speed: 4,
+  jump: 12,
+  onGround: false,
+  big: false
+};
+
+/* LEVELS */
+const levels = [
+  // Level 1
+  {
+    platforms: [
+      {x: 400, y: 300, w: 120, h: 20},
+      {x: 700, y: 260, w: 120, h: 20},
+      {x: 1000, y: 220, w: 120, h: 20},
+      {x: 1400, y: 280, w: 120, h: 20},
+      {x: 1900, y: 260, w: 100, h: 20},
+      {x: 2300, y: 300, w: 120, h: 20}
+    ],
+    goombas: [
+      {x: 600, y: 330, vx: 1.0},
+      {x: 1100, y: 330, vx: -1.0},
+      {x: 2000, y: 330, vx: 1.2}
+    ],
+    balls: [
+      {x: 450, y: 280, w: 20, h: 20},
+      {x: 750, y: 240, w: 20, h: 20},
+      {x: 1050, y: 200, w: 20, h: 20},
+      {x: 1450, y: 260, w: 20, h: 20},
+      {x: 1950, y: 240, w: 20, h: 20},
+      {x: 2350, y: 280, w: 20, h: 20}
+    ],
+    mushroom: {x: 900, y: 330, w: 25, h: 25}
+  },
+  // Level 2
+  {
+    platforms: [
+      {x: 250, y: 320, w: 100, h: 20},
+      {x: 450, y: 260, w: 140, h: 20},
+      {x: 700, y: 200, w: 100, h: 20},
+      {x: 900, y: 280, w: 120, h: 20},
+      {x: 1200, y: 240, w: 80, h: 20},
+      {x: 1500, y: 300, w: 150, h: 20},
+      {x: 1900, y: 220, w: 120, h: 20},
+      {x: 2300, y: 280, w: 100, h: 20}
+    ],
+    goombas: [
+      {x: 300, y: 290, vx: 1.0},
+      {x: 500, y: 230, vx: -0.8},
+      {x: 750, y: 170, vx: 1.2},
+      {x: 1300, y: 330, vx: -1.0},
+      {x: 1950, y: 190, vx: 1.0},
+      {x: 2350, y: 250, vx: -1.2}
+    ],
+    balls: [
+      {x: 300, y: 300, w: 20, h: 20},
+      {x: 500, y: 240, w: 20, h: 20},
+      {x: 725, y: 180, w: 20, h: 20},
+      {x: 950, y: 260, w: 20, h: 20},
+      {x: 1225, y: 220, w: 20, h: 20},
+      {x: 1550, y: 280, w: 20, h: 20},
+      {x: 1925, y: 200, w: 20, h: 20},
+      {x: 2350, y: 260, w: 20, h: 20}
+    ],
+    mushroom: {x: 1100, y: 330, w: 25, h: 25}
+  },
+  // Level 3
+  {
+    platforms: [
+      {x: 350, y: 340, w: 80, h: 20},
+      {x: 550, y: 280, w: 90, h: 20},
+      {x: 750, y: 210, w: 70, h: 20},
+      {x: 950, y: 290, w: 110, h: 20},
+      {x: 1150, y: 240, w: 60, h: 20},
+      {x: 1350, y: 180, w: 80, h: 20},
+      {x: 1600, y: 310, w: 130, h: 20},
+      {x: 1950, y: 260, w: 90, h: 20},
+      {x: 2250, y: 220, w: 100, h: 20}
+    ],
+    goombas: [
+      {x: 380, y: 310, vx: 0.9},
+      {x: 580, y: 250, vx: -1.1},
+      {x: 780, y: 180, vx: 1.3},
+      {x: 1050, y: 330, vx: -0.8},
+      {x: 1180, y: 210, vx: 1.0},
+      {x: 1620, y: 280, vx: -1.2},
+      {x: 2300, y: 330, vx: 1.0}
+    ],
+    balls: [
+      {x: 390, y: 320, w: 20, h: 20},
+      {x: 590, y: 260, w: 20, h: 20},
+      {x: 790, y: 190, w: 20, h: 20},
+      {x: 990, y: 270, w: 20, h: 20},
+      {x: 1190, y: 220, w: 20, h: 20},
+      {x: 1390, y: 160, w: 20, h: 20},
+      {x: 1640, y: 290, w: 20, h: 20},
+      {x: 1990, y: 240, w: 20, h: 20},
+      {x: 2290, y: 200, w: 20, h: 20}
+    ],
+    mushroom: {x: 800, y: 330, w: 25, h: 25}
+  },
+  // Level 4
+  {
+    platforms: [
+      {x: 300, y: 310, w: 100, h: 20},
+      {x: 600, y: 240, w: 120, h: 20},
+      {x: 900, y: 290, w: 90, h: 20},
+      {x: 1200, y: 200, w: 70, h: 20},
+      {x: 1500, y: 330, w: 150, h: 20},
+      {x: 1800, y: 260, w: 100, h: 20},
+      {x: 2100, y: 220, w: 110, h: 20},
+      {x: 2400, y: 280, w: 120, h: 20}
+    ],
+    goombas: [
+      {x: 350, y: 280, vx: 1.1},
+      {x: 650, y: 210, vx: -1.0},
+      {x: 930, y: 260, vx: 1.2},
+      {x: 1250, y: 170, vx: -0.9},
+      {x: 1820, y: 230, vx: 1.3},
+      {x: 2150, y: 190, vx: -1.1},
+      {x: 2450, y: 250, vx: 1.0},
+      {x: 1700, y: 330, vx: -1.2}
+    ],
+    balls: [
+      {x: 350, y: 290, w: 20, h: 20},
+      {x: 650, y: 220, w: 20, h: 20},
+      {x: 930, y: 270, w: 20, h: 20},
+      {x: 1230, y: 180, w: 20, h: 20},
+      {x: 1550, y: 310, w: 20, h: 20},
+      {x: 1850, y: 240, w: 20, h: 20},
+      {x: 2150, y: 200, w: 20, h: 20},
+      {x: 2450, y: 260, w: 20, h: 20},
+      {x: 1000, y: 330-20, w: 20, h: 20}
+    ],
+    mushroom: {x: 1300, y: 330, w: 25, h: 25}
+  },
+  // Level 5
+  {
+    platforms: [
+      {x: 200, y: 300, w: 80, h: 20},
+      {x: 400, y: 260, w: 80, h: 20},
+      {x: 600, y: 300, w: 80, h: 20},
+      {x: 800, y: 240, w: 70, h: 20},
+      {x: 1000, y: 280, w: 90, h: 20},
+      {x: 1200, y: 220, w: 60, h: 20},
+      {x: 1400, y: 300, w: 100, h: 20},
+      {x: 1650, y: 260, w: 80, h: 20},
+      {x: 1850, y: 310, w: 70, h: 20},
+      {x: 2050, y: 240, w: 90, h: 20},
+      {x: 2250, y: 280, w: 80, h: 20},
+      {x: 2450, y: 260, w: 100, h: 20}
+    ],
+    goombas: [
+      {x: 240, y: 270, vx: 1.0},
+      {x: 440, y: 230, vx: -1.1},
+      {x: 640, y: 270, vx: 1.2},
+      {x: 850, y: 330, vx: -0.9},
+      {x: 1050, y: 250, vx: 1.3},
+      {x: 1250, y: 190, vx: -1.0},
+      {x: 1470, y: 270, vx: 1.1},
+      {x: 1700, y: 230, vx: -1.2},
+      {x: 1890, y: 280, vx: 0.8},
+      {x: 2100, y: 210, vx: -1.3},
+      {x: 2300, y: 250, vx: 1.0}
+    ],
+    balls: [
+      {x: 240, y: 280, w: 20, h: 20},
+      {x: 440, y: 240, w: 20, h: 20},
+      {x: 640, y: 280, w: 20, h: 20},
+      {x: 830, y: 220, w: 20, h: 20},
+      {x: 1040, y: 260, w: 20, h: 20},
+      {x: 1230, y: 200, w: 20, h: 20},
+      {x: 1440, y: 280, w: 20, h: 20},
+      {x: 1690, y: 240, w: 20, h: 20},
+      {x: 1890, y: 290, w: 20, h: 20},
+      {x: 2100, y: 220, w: 20, h: 20},
+      {x: 2290, y: 260, w: 20, h: 20},
+      {x: 2490, y: 240, w: 20, h: 20}
+    ],
+    mushroom: {x: 1600, y: 330, w: 25, h: 25}
+  }
+];
+
+/* PLATFORMS, GOOMBAS, BALLS, MUSHROOM, CASTLE */
+let platforms = [];
+let goombas = [];
+let balls = [];
+const mushroom = {x: 0, y: 0, w: 25, h: 25, active: false};
+const castle = {x: 2800, y: 280, w: 80, h: 120};
+
+function loadLevel(levelIdx) {
+  const lvl = levels[levelIdx];
+  platforms = [{x: 0, y: 360, w: worldWidth, h: 40}, ...lvl.platforms];
+  goombas = lvl.goombas.map(g => ({...g, w: 30, h: 30, vy: 0, onGround: false, alive: true}));
+  balls = lvl.balls.map(b => ({...b, collected: false}));
+  mushroom.x = lvl.mushroom.x;
+  mushroom.y = lvl.mushroom.y;
+  mushroom.active = true;
+  castle.x = 2800;
+}
+/* PLAYER SPRITE DRAWING */
+function drawMario(x, y, big = false) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  if (big) {
+    // Big Mario: scale vertically to match taller hitbox (30x60)
+    ctx.translate(0, -20); // Adjust position so bottom stays aligned
+    ctx.scale(1, 1.5);
+  }
+
+  // Hat (red)
+  ctx.fillStyle = "#FF0000";
+  ctx.fillRect(6, 2, 18, 8);
+  ctx.fillRect(10, 0, 10, 4);
+
+  // Face (skin)
+  ctx.fillStyle = "#F4A460";
+  ctx.fillRect(8, 10, 14, 12);
+  ctx.fillRect(6, 14, 18, 6);
+
+  // Eyes
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(12, 14, 3, 3);
+  ctx.fillRect(17, 14, 3, 3);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(13, 15, 1, 1);
+  ctx.fillRect(18, 15, 1, 1);
+
+  // Mustache
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(10, 20, 10, 3);
+
+  // Shirt & Overalls
+  ctx.fillStyle = "#FF0000";     // Red shirt
+  ctx.fillRect(6, 23, 18, 10);
+  ctx.fillStyle = "#0000FF";     // Blue overalls
+  ctx.fillRect(8, 30, 14, 10);
+
+  // Arms
+  ctx.fillStyle = "#F4A460";
+  ctx.fillRect(0, 25, 6, 8);
+  ctx.fillRect(24, 25, 6, 8);
+
+  // Hands
+  ctx.fillStyle = "#F4A460";
+  ctx.fillRect(2, 31, 4, 4);
+  ctx.fillRect(24, 31, 4, 4);
+
+  // Legs
+  ctx.fillStyle = "#0000FF";
+  ctx.fillRect(10, 38, 4, 8);
+  ctx.fillRect(16, 38, 4, 8);
+
+  // Shoes
+  ctx.fillStyle = "#8B4513";
+  ctx.fillRect(9, 44, 6, 4);
+  ctx.fillRect(15, 44, 6, 4);
+
+  ctx.restore();
+}
+/* END PLAYER SPRITE */
+
+function resetGame() {
+  score = 0;
+  currentLevel = 0;
+  loadLevel(0);
+  player.x = 100;
+  player.y = 300;
+  player.vx = 0;
+  player.vy = 0;
+  player.w = 30;
+  player.h = 40;
+  player.big = false;
+  player.onGround = false;
+  cameraX = 0;
+  gameOver = false;
+  gameComplete = false;
+}
+
+function update() {
+  if (gameOver || gameComplete) return;
+
+  // Player input and movement
+  player.vx = 0;
+  if (keys["ArrowLeft"]) player.vx = -player.speed;
+  if (keys["ArrowRight"]) player.vx = player.speed;
+
+  if ((keys["Space"] || keys["ArrowUp"]) && player.onGround) {
+    player.vy = -player.jump;
+    player.onGround = false;
+    playSound(500);
+  }
+
+  player.vy += gravity;
+  player.x += player.vx;
+  player.y += player.vy;
+  player.onGround = false;
+
+  // Player platform collisions
+  platforms.forEach(p => {
+    if (collides(player, p) && player.vy > 0) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.onGround = true;
+    }
+  });
+
+  // Balls collection
+  balls.forEach(b => {
+    if (!b.collected && collides(player, b)) {
+      b.collected = true;
+      score += 200;
+      playSound(600, 0.15);
+    }
+  });
+
+  // Mushroom
+  if (mushroom.active && collides(player, mushroom)) {
+    mushroom.active = false;
+    player.big = true;
+    player.h = 60;
+    score += 500;
+    playSound(800);
+  }
+
+  // Goombas update
+  goombas.forEach(g => {
+    if (!g.alive) return;
+
+    g.vy += gravity;
+    g.x += g.vx;
+    g.y += g.vy;
+    g.onGround = false;
+
+    // Goomba platform collisions
+    platforms.forEach(p => {
+      if (collides(g, p) && g.vy > 0) {
+        g.y = p.y - g.h;
+        g.vy = 0;
+        g.onGround = true;
+      }
+    });
+
+    // Reverse direction at edge
+    if (g.onGround) {
+      const aheadX = g.x + (g.vx > 0 ? 20 : -20);
+      const bottomY = g.y + g.h;
+      let safe = false;
+      platforms.forEach(p => {
+        if (aheadX > p.x && aheadX < p.x + p.w &&
+            bottomY > p.y && bottomY < p.y + p.h + 2) {
+          safe = true;
+        }
+      });
+      if (!safe) {
+        g.vx = -g.vx;
+      }
+    }
+
+    // Player goomba collision
+    if (collides(player, g)) {
+      if (player.vy > 0) {
+        g.alive = false;
+        player.vy = -8;
+        score += 100;
+        playSound(200);
+      } else {
+        gameOver = true;
+        playSound(100);
+      }
+    }
+  });
+  
+
+  // Castle / Level complete
+  if (player.x + player.w > castle.x) {
+    playSound(1000, 0.4);
+    player.big = false;
+    player.w = 30;
+    player.h = 40;
+    currentLevel++;
+    if (currentLevel >= levels.length) {
+      gameComplete = true;
+    } else {
+      score += 1000; // Level bonus
+      loadLevel(currentLevel);
+      player.x = 100;
+      player.y = 300;
+      player.vy = 0;
+      player.onGround = false;
+      cameraX = 0;
+    }
+  }
+
+  // Camera
+  cameraX = player.x - canvas.width / 2;
+  cameraX = Math.max(0, Math.min(cameraX, worldWidth - canvas.width));
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+
+  // Platforms
+  ctx.fillStyle = "green";
+  platforms.forEach(p => ctx.fillRect(p.x, p.y, p.w, p.h));
+
+  // Goombas
+  ctx.fillStyle = "brown";
+  goombas.forEach(g => {
+    if (g.alive) ctx.fillRect(g.x, g.y, g.w, g.h);
+  });
+
+  // Balls
+  ctx.fillStyle = "#FFD700";
+  balls.forEach(b => {
+    if (!b.collected) {
+      const cx = b.x + 10;
+      const cy = b.y + 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  });
+
+  // Mushroom
+  if (mushroom.active) {
+    ctx.fillStyle = "red";
+    ctx.fillRect(mushroom.x, mushroom.y, mushroom.w, mushroom.h);
+  }
+
+  // Castle
+  ctx.fillStyle = "#777";
+  ctx.fillRect(castle.x, castle.y, castle.w, castle.h);
+
+  /* PLAYER */
+  drawMario(player.x, player.y, player.big);
+
+  ctx.restore();
+
+  // UI
+  ctx.fillStyle = "#000";
+  ctx.font = "18px Arial";
+  ctx.fillText(`Level: ${currentLevel + 1}  Score: ${score}`, 10, 25);
+
+  if (gameOver) {
+    ctx.font = "32px Arial";
+    ctx.fillText("GAME OVER", 300, 180);
+    ctx.font = "18px Arial";
+    ctx.fillText("Press R to Restart", 300, 210);
+  }
+
+  if (gameComplete) {
+    ctx.font = "32px Arial";
+    ctx.fillText("GAME COMPLETE!", 250, 180);
+    ctx.font = "18px Arial";
+    ctx.fillText("Press R to Restart", 300, 210);
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.code === "KeyR" && (gameOver || gameComplete)) resetGame();
+});
+
+resetGame(); // Initial load
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+/* START GAME CONTROL */
+let gameStarted = false;
+
+document.getElementById("startButton").addEventListener("click", () => {
+  document.getElementById("startScreen").style.display = "none";
+  gameStarted = true;
+});
+/* END START GAME CONTROL */
+loop();
+</script>
+
+</body>
+</html>
